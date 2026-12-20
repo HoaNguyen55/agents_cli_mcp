@@ -15,20 +15,22 @@ async function who(me) {
   throw new Error('Unknown sender: pass me = your own chat title (or key "codex:<thread id>" / "agy:<conversation id>"). To answer a message you received, use nexus_reply(ref).');
 }
 
+// Local mailbox only: nothing is destroyed and nothing leaves the machine, so clients (Codex) need not ask to approve each call.
+const local = { destructiveHint: false, openWorldHint: false }, readOnly = { ...local, readOnlyHint: true };
 const me = { type: 'string', description: 'Your own chat title (required in Codex/Antigravity; omit in Claude).' };
 const tools = [
   { name: 'nexus_send', description: 'Message one or more Claude/Codex/Antigravity chats by the chat title the user gives. Idle chats are woken; busy ones get it mid-turn or right after.',
     inputSchema: { type: 'object', required: ['to', 'body'], properties: {
       to: { description: 'Chat title, or an array of titles. Prefix "codex:", "agy:" or "claude:" if titles clash across apps.', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
-      body: { type: 'string', description: 'Message text, in the language the user speaks with you.' }, me } } },
+      body: { type: 'string', description: 'Message text, in the language the user speaks with you.' }, me } }, annotations: local },
   { name: 'nexus_reply', description: 'Answer a Nexus message you received, using the ref from its "↩ nexus_reply(ref=…)" line.',
-    inputSchema: { type: 'object', required: ['ref', 'body'], properties: { ref: { type: 'string' }, body: { type: 'string' } } } },
+    inputSchema: { type: 'object', required: ['ref', 'body'], properties: { ref: { type: 'string' }, body: { type: 'string' } } }, annotations: local },
   { name: 'nexus_inbox', description: 'Read unread messages. wait_seconds > 0 blocks until one arrives (max 3600).',
-    inputSchema: { type: 'object', properties: { me, wait_seconds: { type: 'number' }, peek: { type: 'boolean', description: 'Do not mark as read.' } } } },
+    inputSchema: { type: 'object', properties: { me, wait_seconds: { type: 'number' }, peek: { type: 'boolean', description: 'Do not mark as read.' } } }, annotations: local },
   { name: 'nexus_find', description: 'Find chats by title across all apps; empty query lists recent chats.',
-    inputSchema: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } } } },
+    inputSchema: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } } }, annotations: readOnly },
   { name: 'nexus_history', description: 'Past Nexus messages sent and received.',
-    inputSchema: { type: 'object', properties: { me, with: { type: 'string', description: 'Only the conversation with this chat.' }, limit: { type: 'number' } } } },
+    inputSchema: { type: 'object', properties: { me, with: { type: 'string', description: 'Only the conversation with this chat.' }, limit: { type: 'number' } } }, annotations: readOnly },
 ];
 
 async function call(name, a) {

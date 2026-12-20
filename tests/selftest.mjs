@@ -153,6 +153,7 @@ await new Promise(r => setTimeout(r, 1500));
 mcp.stdin.end();
 const r = Object.fromEntries(replies.map(x => [x.id, x]));
 check(r[2]?.result?.tools?.length === 5, `MCP lists ${r[2]?.result?.tools?.length} tools`);
+check(r[2]?.result?.tools?.every(t => t.annotations?.destructiveHint === false && t.annotations.openWorldHint === false), 'MCP tools are marked local and non-destructive (no approval prompt in Codex)');
 check(JSON.parse(r[3]?.result?.content?.[0]?.text || '{}').sent?.[0]?.key === 'name:giao-dien-b', 'MCP sends a message');
 check(r[4]?.result?.isError === true, 'MCP gives a clear error when Codex/Antigravity omit me');
 
