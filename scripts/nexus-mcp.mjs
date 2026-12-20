@@ -5,12 +5,11 @@ import { send, reply, inbox, history, directory, resolve, detectClaudeSelf, keyO
 
 const APP = (process.env.NEXUS_APP || '').toLowerCase(); // claude | codex | agy
 // Claude Code starts one server per chat, so it can know its chat; Codex/Antigravity share one server across chats.
-const selfReady = APP === 'claude' ? detectClaudeSelf().catch(() => null) : Promise.resolve(null);
+// Windows: detect once at startup. Linux: who() detects on every call, as a CLI session's id changes after /clear.
+const selfReady = APP === 'claude' && process.platform === 'win32' ? detectClaudeSelf().catch(() => null) : Promise.resolve(null);
 async function who(me) {
   if (me) return resolve(me);
-  // Linux: re-detect on every call, a CLI session's id changes after /clear.
-  const self = APP === 'claude' && process.platform !== 'win32' ? await detectClaudeSelf().catch(() => null)
-    : await selfReady ?? (APP === 'claude' ? await detectClaudeSelf().catch(() => null) : null);
+  const self = await selfReady ?? (APP === 'claude' ? await detectClaudeSelf().catch(() => null) : null);
   if (self) return self;
   throw new Error('Unknown sender: pass me = your own chat title (or key "codex:<thread id>" / "agy:<conversation id>"). To answer a message you received, use nexus_reply(ref).');
 }

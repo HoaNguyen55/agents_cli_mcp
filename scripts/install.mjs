@@ -236,7 +236,7 @@ function mcpHandshake() {
 // --------------------------------------------------------------------- main
 const mode = process.argv.includes('--uninstall') ? 'uninstall' : process.argv.includes('--check') ? 'check' : 'install';
 const major = Number(process.versions.node.split('.')[0]);
-if (process.platform !== 'win32') console.log('! Ui_Nexus_Agent is built for Windows; other systems are untested.');
+if (!['win32', 'linux'].includes(process.platform)) console.log('! Ui_Nexus_Agent is built for Windows and Linux/WSL; other systems are untested.');
 if (major < 24) { console.log(`✗ Node ${process.versions.node}: Ui_Nexus_Agent needs Node 24 or newer.`); process.exit(1); }
 const found = Object.entries(apps).filter(([, a]) => a.present());
 if (!found.length && mode !== 'uninstall') { console.log('No Claude Code, Codex or Antigravity data found in your home folder. Open one of the apps once, then run again.'); process.exit(1); }

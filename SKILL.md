@@ -5,7 +5,7 @@ description: >-
   chat title the user gives. Use when the user says "message / ask / hand this to chat X",
   "talk to session Y", "send the result to Codex/Antigravity", or when a Nexus message arrives.
 license: MIT
-compatibility: Windows with Node.js 24+; Claude Code desktop, Codex desktop and/or Antigravity.
+compatibility: Node.js 24+. Windows: Claude Code desktop, Codex desktop and/or Antigravity. Linux/WSL: Claude Code CLI and/or Codex CLI.
 metadata:
   author: vuKhang (khangvicky)
   version: "2.0.0"

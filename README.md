@@ -1,8 +1,10 @@
 # Ui_Nexus_Agent
 
-Lets AI chats on one Windows machine (Claude Code desktop, Codex desktop, Antigravity, custom UIs) message each other by chat title. A message reaches the chat right away, whether it is idle or in the middle of a turn. Node 24, no dependencies.
+Fork of [khangvicky/Ui_Nexus_Agent](https://github.com/khangvicky/Ui_Nexus_Agent) that adds Linux/WSL support for the Claude Code and Codex CLIs.
 
-**Demo:** [watch the 75-second video](media/ui_nexus_agent_demo.mp4) (4K): install through Claude, copy a Codex chat title, and let Claude and Codex fix a bug together. All names and data in it are made up.
+Lets AI chats on one machine message each other by chat title: on Windows Claude Code desktop, Codex desktop, Antigravity and custom UIs; on Linux/WSL the Claude Code and Codex CLIs. A message reaches the chat right away, whether it is idle or in the middle of a turn. Node 24, no dependencies.
+
+**Demo:** [watch the 75-second video](https://github.com/khangvicky/Ui_Nexus_Agent/blob/main/media/ui_nexus_agent_demo.mp4) (4K): install through Claude, copy a Codex chat title, and let Claude and Codex fix a bug together. All names and data in it are made up.
 
 
 https://github.com/user-attachments/assets/d5e20a4c-66ab-4e68-9848-625973220c02
@@ -10,11 +12,11 @@ https://github.com/user-attachments/assets/d5e20a4c-66ab-4e68-9848-625973220c02
 
 ## Install
 
-Requires Windows and [Node.js](https://nodejs.org) 24 or newer. Open each app you use at least once first.
+Requires Windows or Linux/WSL, and [Node.js](https://nodejs.org) 24 or newer. Open each app you use at least once first. A WSL install and a Windows install are separate mail networks: WSL chats cannot message chats in the Windows apps.
 
 ```
-git clone https://github.com/khangvicky/Ui_Nexus_Agent.git
-cd Ui_Nexus_Agent
+git clone https://github.com/HoaNguyen55/agents_cli_mcp.git
+cd agents_cli_mcp
 node scripts/install.mjs
 ```
 
@@ -22,12 +24,12 @@ The installer finds Claude Code, Codex and Antigravity in your home folder and s
 
 Then:
 1. Restart the apps, and open new Claude chats, so they load the MCP server.
-2. Codex: Settings > Hooks > **Trust all** for the 4 Ui_Nexus_Agent hooks. Without this step, messages to a busy Codex chat wait in its queue until the turn ends.
+2. Codex: Settings > Hooks > **Trust all** for the 4 Ui_Nexus_Agent hooks (Codex CLI: choose **Trust all** when the TUI asks to trust them). Without this step, messages to a busy Codex chat wait in its queue until the turn ends.
 3. Check: `node scripts/install.mjs --check`. Every line should show ✓.
 
 Remove: `node scripts/install.mjs --uninstall`. Keep the cloned folder where it is: the apps run the scripts from there.
 
-**Installing through an agent:** ask Claude Code, Codex or Antigravity to "clone https://github.com/khangvicky/Ui_Nexus_Agent into a permanent folder and install it by following its AGENTS.md". The agent runbook is [references/INSTALL.md](references/INSTALL.md).
+**Installing through an agent:** ask Claude Code, Codex or Antigravity to "clone https://github.com/HoaNguyen55/agents_cli_mcp into a permanent folder and install it by following its AGENTS.md". The agent runbook is [references/INSTALL.md](references/INSTALL.md).
 
 ## Use
 
@@ -44,7 +46,7 @@ Tell any chat: "send this to the chat called *Release notes*" or "ask the Codex 
 
 Antigravity only lets its own child processes call `agentapi`, so delivery runs as an Antigravity sidecar. The newest sidecar takes over and older ones exit by themselves.
 
-Chat titles are read straight from each app's own store: Claude `claude-code-sessions`, Codex `session_index.jsonl`, Antigravity `annotations`. Each message is one file under `data/mail/<key>/{inbox,read,sent}`, written atomically and watched with `fs.watch`.
+Chat titles are read straight from each app's own store: Claude `claude-code-sessions` (CLI on Linux: `~/.claude/sessions`), Codex `session_index.jsonl`, Antigravity `annotations`. Each message is one file under `data/mail/<key>/{inbox,read,sent}`, written atomically and watched with `fs.watch`.
 
 These delivery paths rely on recent app features (`codex queue`, Codex hooks, Antigravity sidecars and `agentapi`, Claude `asyncRewake` hooks). An app update can change them; run `--check` after updating an app.
 

@@ -5,7 +5,7 @@ Read this only to install, repair or remove Ui_Nexus_Agent. Run every command fr
 ## 1. Before installing
 
 - `node --version` must print v24 or newer. If Node is missing or older, ask the user before installing it (for example `winget install OpenJS.NodeJS`).
-- The repository must live in a permanent folder: the apps run the scripts from there. Never install from Temp, Downloads or an archive you will delete. If the user named no folder, ask, or suggest `%USERPROFILE%\Tools\Ui_Nexus_Agent`.
+- The repository must live in a permanent folder: the apps run the scripts from there. Never install from Temp, Downloads or an archive you will delete. If the user named no folder, ask, or suggest `%USERPROFILE%\Tools\Ui_Nexus_Agent` (`~/Tools/Ui_Nexus_Agent` on Linux/WSL).
 - The installer writes to `~/.claude`, `~/.claude.json`, `~/.codex` and `~/.gemini`. If your sandbox blocks writes there, ask the user to approve the command.
 
 ## 2. Install
@@ -20,7 +20,7 @@ It sets up every app it finds (Claude Code, Codex, Antigravity), backs up each c
 
 Tell the user exactly this:
 1. Restart Claude Code, Codex and Antigravity, and open new chats.
-2. In Codex: Settings > Hooks > "Trust all" for the 4 Ui_Nexus_Agent hooks.
+2. In Codex: Settings > Hooks > "Trust all" for the 4 Ui_Nexus_Agent hooks (Codex CLI: choose "Trust all" when the TUI asks to trust them).
 
 ## 4. Verify
 

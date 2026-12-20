@@ -19,7 +19,7 @@ const WIN = process.platform === 'win32';
 // Claude Code CLI (Linux/WSL) writes one <pid>.json per running session here, with its name and sessionId.
 const CLI_SESSIONS = process.env.NEXUS_CLAUDE_SESSIONS || path.join(HOME, '.claude', 'sessions');
 const SOURCES = {
-  claude: process.env.NEXUS_CLAUDE_DIRS?.split(';') ?? [path.join(LOCAL, 'Claude-Data'), path.join(process.env.APPDATA || '', 'Claude')],
+  claude: process.env.NEXUS_CLAUDE_DIRS?.split(';') ?? (WIN ? [path.join(LOCAL, 'Claude-Data'), path.join(process.env.APPDATA || '', 'Claude')] : []),
   codex: process.env.NEXUS_CODEX_INDEX || path.join(HOME, '.codex', 'session_index.jsonl'),
   agy: process.env.NEXUS_AGY_DIR || path.join(HOME, '.gemini', 'antigravity', 'annotations'),
 };
@@ -116,26 +116,27 @@ async function cachedParse(file, parse) {
   fileCache.set(file, { mtime: st.mtimeMs, size: st.size, entries });
   return entries;
 }
+// /proc/<pid>/stat is "pid (comm) state ppid … starttime(22) …"; comm may hold spaces, so split after the last ')'.
+const statFields = pid => { try { const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return s.slice(s.lastIndexOf(')') + 2).split(' '); } catch { return []; } };
+// A sessions/<pid>.json is only that process's if the start time matches too: dead sessions leave files and pids get reused.
+const ownsFile = (pid, d) => alive(pid) && (!d.procStart || statFields(pid)[19] === String(d.procStart));
 // Claude Code CLI sessions; a session whose process is gone counts as archived. SDK sessions are skipped.
 async function scanClaudeCli() {
   const ents = (await listDir(CLI_SESSIONS)).filter(e => /^\d+\.json$/.test(e.name));
   const all = (await Promise.all(ents.map(e => cachedParse(path.join(CLI_SESSIONS, e.name), raw => {
     const d = JSON.parse(raw);
-    return d.sessionId && !String(d.entrypoint ?? '').startsWith('sdk')
-      ? [{ app: 'claude', id: d.sessionId, title: d.name || '', pid: d.pid, active: Number(d.updatedAt) || 0, cli: [d.sessionId] }] : [];
-  })))).flat().map(e => ({ ...e, archived: !alive(e.pid) }));
-  const byId = new Map(); // a resumed session can leave an older file with the same id
-  for (const e of all.sort(byRecent).reverse()) byId.set(e.id, e);
-  return [...byId.values()];
+    return d.sessionId && !String(d.entrypoint).startsWith('sdk')
+      ? [{ app: 'claude', id: d.sessionId, title: d.name || '', pid: d.pid, procStart: d.procStart, active: Number(d.updatedAt) || 0, cli: [d.sessionId] }] : [];
+  })))).flat().map(e => ({ ...e, archived: !ownsFile(e.pid, e) }));
+  return [...new Map(all.sort(byRecent).reverse().map(e => [e.id, e])).values()]; // a resumed session can leave an older file with the same id: the most recent wins
 }
 // Linux: walk up /proc from our parent to the Claude CLI process that owns a sessions/<pid>.json.
-export async function claudeCliOwner() {
+async function claudeCliOwner() {
   let pid = process.ppid;
   for (let i = 0; i < 8 && pid > 1; i++) {
     const d = await readJson(path.join(CLI_SESSIONS, `${pid}.json`));
-    if (d?.sessionId) return { pid, sessionId: d.sessionId };
-    const stat = await fsp.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
-    pid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) || 0; // "pid (comm) state ppid …"
+    if (d?.sessionId && ownsFile(pid, d)) return { pid, sessionId: d.sessionId };
+    pid = Number(statFields(pid)[1]) || 0;
   }
   return null;
 }
@@ -206,7 +207,8 @@ export async function resolve(query, { fresh = false } = {}) {
   const exact = pool.filter(e => norm(e.title) === nq).sort(byRecent);
   if (exact.length) return { ...exact[0], others: exact.slice(1, 6).map(brief) };
   const partial = pool.filter(e => { const t = norm(e.title); return t.includes(nq) || words.every(w => t.includes(w)); }).sort(byRecent);
-  if (partial.length === 1) return partial[0];
+  const live = partial.filter(e => !e.archived); // closed chats pile up over time; one live match is enough
+  if (live.length === 1) return live[0];
   if (!fresh) return resolve(query, { fresh: true }); // maybe a chat created a moment ago
   if (partial.length) throw err(`"${query}" matches several chats; be more specific or use a key.`, { candidates: partial.slice(0, 8).map(brief) });
   const near = pool.map(e => ({ e, s: words.filter(w => norm(e.title).includes(w)).length })).filter(x => x.s)
@@ -236,10 +238,12 @@ export async function send({ from, to, body, wake = true }) {
   for (const target of await Promise.all([].concat(to).map(t => resolve(t)))) {
     const key = keyOf(target);
     const msg = { id: newId(), at: new Date().toISOString(), from: pub(sender), to: pub(target), body: String(body) };
+    const file = path.join(box(key, 'inbox'), `${msg.id}.json`);
     const live = await isLive(key); // before writing: a live reader takes the mail and leaves at once
-    await writeAtomic(path.join(box(key, 'inbox'), `${msg.id}.json`), msg);
+    await writeAtomic(file, msg);
     writeAtomic(path.join(box(keyOf(sender), 'sent'), `${msg.id}.json`), msg).catch(() => {});
-    const r = { to: label(target), key, id: msg.id, delivery: live ? 'live' : await delivery(target, wake) };
+    // still there after the write: the reader re-lists when it leaves; gone: it took the mail. Otherwise wake the chat.
+    const r = { to: label(target), key, id: msg.id, delivery: live && (await isLive(key) || !fs.existsSync(file)) ? 'live' : await delivery(target, wake) };
     if (r.delivery === 'inbox' && wake) r.hint = 'The chat cannot be woken right now (app closed?): the message waits and is delivered when the chat opens.';
     if (target.others?.length) r.same_title = target.others;
     results.push(r);
@@ -260,15 +264,19 @@ export async function inbox(me, { wait = 0, peek = false, limit = 100 } = {}) {
   const self = await resolve(me);
   const key = keyOf(self), dir = box(key, 'inbox');
   await fsp.mkdir(dir, { recursive: true });
-  let names = await listMsgs(dir);
+  let names = await listMsgs(dir), taken = [];
   if (!names.length && wait > 0) {
     const pfile = path.join(DATA, 'presence', `${safe(key)}.json`);
     const ms = Math.min(wait, 3600) * 1000;
     await writeAtomic(pfile, { pid: process.pid, until: Date.now() + ms });
-    try { names = await waitMail(dir, { ms }); } finally { await fsp.unlink(pfile).catch(() => {}); }
+    try {
+      const got = await waitMail(dir, { ms });
+      if (!peek) taken = await take(key, got.slice(0, limit)); // take before leaving: a sender that sees us here reports 'live'
+    } finally { await fsp.unlink(pfile).catch(() => {}); }
+    names = await listMsgs(dir); // and whatever landed while we were leaving
   }
-  const batch = names.slice(0, limit);
-  const messages = peek ? (await Promise.all(batch.map(n => readJson(path.join(dir, n))))).filter(Boolean) : await take(key, batch);
+  const batch = names.slice(0, Math.max(0, limit - taken.length));
+  const messages = taken.concat(peek ? (await Promise.all(batch.map(n => readJson(path.join(dir, n))))).filter(Boolean) : await take(key, batch));
   return { me: label(self), key, count: messages.length, more: names.length - batch.length, messages };
 }
 async function isLive(key) {
@@ -462,8 +470,11 @@ export async function claudeWatch(hook) {
   const key = keyOf(self), lock = watchLock(key), dir = box(key, 'inbox');
   await writeAtomic(lock, String(process.pid)); // newest wins: an older watcher (maybe older code) sees this and leaves
   await fsp.mkdir(dir, { recursive: true });
-  const owner = !WIN ? (await claudeCliOwner())?.pid || 0 : Number((await ps(`$p=${process.pid}; for($i=0;$i -lt 8 -and $p;$i++){ $x=Get-CimInstance Win32_Process -Filter "ProcessId=$p"; if(!$x){break}; if($x.Name -eq 'claude.exe'){ $p; exit }; $p=$x.ParentProcessId }`)).trim()) || 0;
-  const stop = async () => (owner && !alive(owner)) || await readPid(lock) !== process.pid;
+  const cli = WIN ? null : await claudeCliOwner();
+  const owner = WIN ? Number((await ps(`$p=${process.pid}; for($i=0;$i -lt 8 -and $p;$i++){ $x=Get-CimInstance Win32_Process -Filter "ProcessId=$p"; if(!$x){break}; if($x.Name -eq 'claude.exe'){ $p; exit }; $p=$x.ParentProcessId }`)).trim()) || 0 : cli?.pid || 0;
+  // Linux: /clear gives the CLI session a new id (and a new watcher), so this one leaves when its owner moves on.
+  const moved = async () => cli && (await readJson(path.join(CLI_SESSIONS, `${cli.pid}.json`)))?.sessionId !== cli.sessionId;
+  const stop = async () => (owner && !alive(owner)) || await readPid(lock) !== process.pid || await moved();
   try {
     for (;;) {
       const names = await waitMail(dir, { stop });
@@ -478,16 +489,13 @@ export async function claudeWatch(hook) {
   }
 }
 
-// Claude Code runs one MCP server per chat: its parent claude.exe names the chat.
+// Claude Code runs one MCP server per chat: its parent claude process names the chat.
 export async function detectClaudeSelf() {
-  if (!WIN) {
-    const o = await claudeCliOwner();
-    return o && (await directory({ fresh: true })).find(e => e.app === 'claude' && e.cli?.includes(o.sessionId)) || null;
-  }
-  const m = (await ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${process.ppid}").CommandLine`)).match(/--(?:resume|session-id)[= ]"?([0-9a-f-]{36})/i);
-  if (!m) return null;
+  const id = WIN ? (await ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${process.ppid}").CommandLine`)).match(/--(?:resume|session-id)[= ]"?([0-9a-f-]{36})/i)?.[1]
+    : (await claudeCliOwner())?.sessionId;
+  if (!id) return null;
   for (const fresh of [false, true]) {
-    const hit = (await directory({ fresh })).find(e => e.app === 'claude' && e.cli?.includes(m[1]));
+    const hit = (await directory({ fresh })).find(e => e.app === 'claude' && e.cli?.includes(id));
     if (hit) return hit;
   }
   return null;

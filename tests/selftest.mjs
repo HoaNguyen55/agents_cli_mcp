@@ -27,6 +27,8 @@ const cliSession = (pid, sessionId, name, extra = {}) => fs.writeFileSync(path.j
 cliSession(process.pid, 'cli-live', 'Phiên CLI');
 cliSession(999999999, 'cli-dead', 'Phiên CLI', { updatedAt: Date.now() + 1000 });
 cliSession(999999998, 'cli-sdk', 'Observer SDK', { entrypoint: 'sdk-cli' });
+cliSession(999999997, 'cli-live', 'Phiên cũ', { updatedAt: Date.now() - 1000 }); // stale file left by a resumed session
+cliSession(process.ppid, 'cli-reused', 'PID tái sử dụng', { procStart: '1' }); // a live pid, but not the process that wrote the file
 const env = { ...process.env, NEXUS_CLAUDE_SESSIONS: cliDir, NEXUS_DATA_DIR: path.join(tmp, 'data'), NEXUS_AGY_DIR: agyDir, NEXUS_CODEX_INDEX: path.join(tmp, 'codex.jsonl'),
   NEXUS_CLAUDE_DIRS: path.join(tmp, 'claude'), NEXUS_AGY_EXE: process.execPath };
 
@@ -50,7 +52,8 @@ check(f2.match?.key?.startsWith('codex:'), `find a Codex chat by title → ${f2.
 const waiter = run(['inbox', '--me', 'Giao diện B', '--wait', '20']);
 // wait until the waiter has announced itself, not a fixed delay (node startup varies, e.g. on WSL)
 const presence = path.join(tmp, 'data', 'presence');
-for (let i = 0; i < 100 && !(fs.existsSync(presence) && fs.readdirSync(presence).some(n => n.endsWith('.json'))); i++) await new Promise(r => setTimeout(r, 50));
+const announced = () => fs.existsSync(presence) && fs.readdirSync(presence).some(n => n.endsWith('.json'));
+for (let i = 0; i < 100 && !announced(); i++) await new Promise(r => setTimeout(r, 50));
 const t0 = Date.now();
 const s = await run(['send', '--me', 'Trợ lý A', '--to', 'giao dien b', '--body', 'xin chào']);
 const got = await waiter;
@@ -162,6 +165,8 @@ if (process.platform !== 'win32') {
   const fc = await run(['find', 'Phiên CLI']);
   check(fc.match?.key === 'claude:cli-live', `CLI session found by name, live one first → ${fc.match?.key}`);
   check((await run(['find', 'Observer SDK'])).match === null, 'SDK sessions are not listed');
+  check((await run(['find', 'Phiên cũ'])).match === null, 'a resumed session is listed once, under its live title');
+  check((await run(['find', 'PID tái sử dụng'])).match?.key === 'claude:cli-reused' && (await run(['find'])).every?.(c => c.key !== 'claude:cli-reused'), 'a reused pid does not make a dead session look live');
   const m2 = spawn(process.execPath, [MCP], { env: { ...env, NEXUS_APP: 'claude' }, cwd: tmp });
   let b2 = ''; m2.stdout.on('data', d => { b2 += d; });
   m2.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'nexus_send', arguments: { to: 'Giao diện B', body: 'từ CLI' } } }) + '\n');
