@@ -59,6 +59,14 @@ check(!fs.readFileSync(tomlPath, 'utf8').includes(hooksKey('stop')), 'trust reco
 const chk = run('--check');
 check(/✓ Node .*MCP server starts/.test(chk.stdout) && /✗ hooks trusted in Codex/.test(chk.stdout) && /1 chat title/.test(chk.stdout), '--check reports each item, including untrusted Codex hooks');
 
+// Codex CLI writes trust in double quotes and appends it at the end of the file, inside our block: kept on rerun and counted.
+const cur = json(f('.codex', 'hooks.json')).hooks;
+const cliTrust = [['UserPromptSubmit', 'user_prompt_submit'], ['PostToolUse', 'post_tool_use'], ['Stop', 'stop'], ['Interrupt', 'interrupt']]
+  .map(([ev, snake]) => { const g = cur[ev].findIndex(x => x.hooks.some(h => h.command.includes('codex-hook'))); return `[hooks.state."${f('.codex', 'hooks.json')}:${snake}:${g}:0"]\ntrusted_hash = "sha256:x"\n`; });
+fs.writeFileSync(tomlPath, fs.readFileSync(tomlPath, 'utf8').replace('# END UI_NEXUS_AGENT', `\n[hooks.state]\n\n${cliTrust.join('\n')}# END UI_NEXUS_AGENT`));
+run();
+check(/✓ hooks trusted in Codex/.test(run('--check').stdout) && fs.readFileSync(tomlPath, 'utf8').split('# BEGIN UI_NEXUS_AGENT').length === 2, 'Codex CLI trust (double quotes, inside our block) survives a rerun and counts');
+
 const un = run('--uninstall');
 check(un.status === 0, 'uninstall succeeds');
 const s2 = json(f('.claude', 'settings.json')), ch2 = json(f('.codex', 'hooks.json')).hooks, cfg2 = json(f('.gemini', 'config', 'config.json'));

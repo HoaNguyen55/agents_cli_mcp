@@ -167,6 +167,7 @@ if (process.platform !== 'win32') {
   check((await run(['find', 'Observer SDK'])).match === null, 'SDK sessions are not listed');
   check((await run(['find', 'Phiên cũ'])).match === null, 'a resumed session is listed once, under its live title');
   check((await run(['find', 'PID tái sử dụng'])).match?.key === 'claude:cli-reused' && (await run(['find'])).every?.(c => c.key !== 'claude:cli-reused'), 'a reused pid does not make a dead session look live');
+  check((await run(['find', 'tái sử'])).match?.key === 'claude:cli-reused', 'a single partial match is found even when its chat is closed');
   const m2 = spawn(process.execPath, [MCP], { env: { ...env, NEXUS_APP: 'claude' }, cwd: tmp });
   let b2 = ''; m2.stdout.on('data', d => { b2 += d; });
   m2.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'nexus_send', arguments: { to: 'Giao diện B', body: 'từ CLI' } } }) + '\n');

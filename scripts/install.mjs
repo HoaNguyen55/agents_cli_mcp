@@ -131,12 +131,13 @@ const apps = {
       const toml = exists(P.codexToml) ? fs.readFileSync(P.codexToml, 'utf8') : '';
       const hooks = readJson(P.codexHooks).hooks || {};
       const where = ev => (hooks[ev] || []).findIndex(g => g.hooks?.some(h => ours(h.command)));
-      // Codex records a hook the user trusted as [hooks.state.'<hooks.json>:<event>:<group>:<hook>'] with a trusted_hash.
+      // Codex records a hook the user trusted as a [hooks.state.'<hooks.json>:<event>:<group>:<hook>'] table with a trusted_hash.
+      const lines = toml.split(/\r?\n/).map(l => l.trim());
       const trusted = CODEX_EVENTS.every(([ev, snake]) => {
         const g = where(ev);
         if (g < 0) return false;
-        const h = hooks[ev][g].hooks.findIndex(x => ours(x.command));
-        return toml.includes(`${P.codexHooks}:${snake}:${g}:${h}']\ntrusted_hash`) || toml.includes(`${P.codexHooks}:${snake}:${g}:${h}']\r\ntrusted_hash`);
+        const heads = trustHeads(`${P.codexHooks}:${snake}:${g}:${hooks[ev][g].hooks.findIndex(x => ours(x.command))}`);
+        return lines.some((l, i) => heads.includes(l) && lines[i + 1]?.startsWith('trusted_hash'));
       });
       return [
         ['MCP server in ~/.codex/config.toml', toml.includes(BEGIN) && toml.includes(JSON.stringify(MCP)), RUN],
@@ -199,11 +200,13 @@ function hookDefs(hooks = {}) {
     out.set(`${P.codexHooks}:${snake}:${gi}:${hi}`, JSON.stringify({ matcher: g.matcher, ...h }))));
   return out;
 }
+// Codex desktop writes the key in single quotes, Codex CLI in double quotes.
+const trustHeads = k => [`[hooks.state.'${k}']`, `[hooks.state."${k}"]`];
 function stripTrust(toml, keys) {
   if (!keys.length) return toml;
   const lines = toml.split(/\r?\n/), out = [];
   for (let i = 0; i < lines.length; i++) {
-    if (keys.some(k => lines[i].trim() === `[hooks.state.'${k}']`)) {
+    if (keys.some(k => trustHeads(k).includes(lines[i].trim()))) {
       while (i + 1 < lines.length && lines[i + 1].trim() && !lines[i + 1].trim().startsWith('[')) i++;
       continue;
     }
@@ -213,7 +216,11 @@ function stripTrust(toml, keys) {
 }
 function stripBlock(toml) {
   const a = toml.indexOf(BEGIN), b = toml.indexOf(END);
-  return a < 0 || b < a ? toml : (toml.slice(0, a).replace(/\s*$/, '\n') + toml.slice(b + END.length).replace(/^\s*/, '')).replace(/^\n+$/, '');
+  if (a < 0 || b < a) return toml;
+  // Codex appends its own tables (hook trust) at the end of the file, which can be inside our block: keep them.
+  const inner = toml.slice(a + BEGIN.length, b), i = inner.search(new RegExp(`^\\[(?!mcp_servers\\.${NAME}[.\\]])`, 'm'));
+  const kept = i < 0 ? '' : inner.slice(i).trim() + '\n';
+  return (toml.slice(0, a).replace(/\s*$/, '\n') + kept + toml.slice(b + END.length).replace(/^\s*/, '')).replace(/^\n+$/, '');
 }
 
 // The MCP server must start and list its tools.

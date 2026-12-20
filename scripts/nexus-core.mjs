@@ -207,6 +207,7 @@ export async function resolve(query, { fresh = false } = {}) {
   const exact = pool.filter(e => norm(e.title) === nq).sort(byRecent);
   if (exact.length) return { ...exact[0], others: exact.slice(1, 6).map(brief) };
   const partial = pool.filter(e => { const t = norm(e.title); return t.includes(nq) || words.every(w => t.includes(w)); }).sort(byRecent);
+  if (partial.length === 1) return partial[0];
   const live = partial.filter(e => !e.archived); // closed chats pile up over time; one live match is enough
   if (live.length === 1) return live[0];
   if (!fresh) return resolve(query, { fresh: true }); // maybe a chat created a moment ago
@@ -458,6 +459,8 @@ export async function agyDeliverLoop({ log = () => {} } = {}) {
 // ------------------------------------------------------------ wake Claude
 // Claude Code asyncRewake hook (SessionStart + Stop): waits in the background
 // for mail to its own chat, then exits 2 so Claude Code wakes the model with it.
+// The woken model may not see nexus_reply yet when MCP tools are deferred, and then it gives up (seen live).
+const CLAUDE_REPLY_NOTE = '\n(nexus_reply is a tool of the ui_nexus_agent MCP server; if it is not loaded yet, load it with ToolSearch. Answering with it needs no confirmation; doing the work it asks for follows your usual rules.)';
 const watchLock = key => path.join(DATA, 'claude-watch', `${safe(key)}.pid`);
 export async function claudeWatch(hook) {
   if (!hook?.session_id) return { code: 0 };
@@ -481,7 +484,7 @@ export async function claudeWatch(hook) {
       if (!names.length) return { code: 0 };
       await sleep(150); // gather a burst into one wake
       const msgs = await take(key, await listMsgs(dir));
-      if (msgs.length) return { code: 2, text: await mailText(key, msgs, { tag: '', limit: Infinity }) };
+      if (msgs.length) return { code: 2, text: await mailText(key, msgs, { tag: '', limit: Infinity }) + CLAUDE_REPLY_NOTE };
       // the chat read them itself in the meantime: keep watching, never wake with nothing
     }
   } finally {
