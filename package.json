@@ -1,0 +1,22 @@
+{
+  "name": "ui_nexus_agent",
+  "version": "2.0.0",
+  "description": "Let AI chats on one machine (Claude Code, Codex, Antigravity) message each other by chat title.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "os": [
+    "win32"
+  ],
+  "scripts": {
+    "test": "node tests/selftest.mjs && node tests/installtest.mjs"
+  },
+  "author": "vuKhang (https://github.com/khangvicky)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/khangvicky/Ui_Nexus_Agent.git"
+  }
+}
