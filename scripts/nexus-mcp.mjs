@@ -22,9 +22,9 @@ const tools = [
     inputSchema: { type: 'object', required: ['to', 'body'], properties: {
       to: { description: 'Chat title, or an array of titles. Prefix "codex:", "agy:" or "claude:" if titles clash across apps.', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
       body: { type: 'string', description: 'Message text, in the language the user speaks with you.' }, me } }, annotations: local },
-  { name: 'nexus_reply', description: 'Answer a Nexus message you received, using the ref from its "↩ nexus_reply(ref=…)" line.',
+  { name: 'nexus_reply', description: 'Answer a Nexus message with the ref from its reply line or nexus_inbox messages[].ref.',
     inputSchema: { type: 'object', required: ['ref', 'body'], properties: { ref: { type: 'string' }, body: { type: 'string' } } }, annotations: local },
-  { name: 'nexus_inbox', description: 'Read unread messages. wait_seconds > 0 blocks until one arrives (max 3600).',
+  { name: 'nexus_inbox', description: 'Read unread messages. Use messages[].ref for nexus_reply. wait_seconds > 0 blocks until one arrives (max 3600).',
     inputSchema: { type: 'object', properties: { me, wait_seconds: { type: 'number' }, peek: { type: 'boolean', description: 'Do not mark as read.' } } }, annotations: local },
   { name: 'nexus_find', description: 'Find chats by title across all apps; empty query lists recent chats.',
     inputSchema: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } } }, annotations: readOnly },

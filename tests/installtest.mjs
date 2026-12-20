@@ -57,6 +57,7 @@ run();
 check(!fs.readFileSync(tomlPath, 'utf8').includes(hooksKey('stop')), 'trust record of a replaced hook is dropped');
 
 const chk = run('--check');
+if (process.platform === 'linux') check(!chk.stdout.includes('on PATH is not this Node'), 'Linux check accepts the pinned Node runtime');
 check(/✓ Node .*MCP server starts/.test(chk.stdout) && /✗ hooks trusted in Codex/.test(chk.stdout) && /1 chat title/.test(chk.stdout), '--check reports each item, including untrusted Codex hooks');
 
 // Codex CLI writes trust in double quotes and appends it at the end of the file, inside our block: kept on rerun and counted.

@@ -39,7 +39,7 @@ node scripts/nexus.mjs find
 ## 5. If something still fails
 
 - `data/agy-deliver.log`: Antigravity delivery. A `start` line with `"env_ok":true` means it runs inside Antigravity.
-- `data/wake.log`: every delivery to Codex and Antigravity.
+- Check `data/wake.log` for Claude and Codex hook receipts by message ID and for queued Codex or Antigravity deliveries.
 - A message that cannot be delivered stays in the recipient's inbox and is never lost.
 
 Report the exact `--check` output to the user.

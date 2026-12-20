@@ -19,7 +19,7 @@ Chats find each other by title only: no join, channels, sessions or keys, and no
 ## Tools (ui_nexus_agent MCP)
 
 - `nexus_send(to, body)`: `to` is the chat title the user gave (accents, case and partial titles are fine) or an array of titles. If titles clash across apps, prefix `codex:`, `agy:` or `claude:`.
-- `nexus_reply(ref, body)`: answer a message you received. The `ref` is in its last line.
+- `nexus_reply(ref, body)` answers the original sender. Use the last line of a hook message or `messages[].ref` from `nexus_inbox`. The message ID identifies a delivery and cannot route a reply. Keep using the same ref or exact chat key for follow-ups. Never infer the intended recipient from chat recency alone.
 - Write `body` in the language the user speaks with you (when answering, in the language of the message you got), not in English by default. Only the fixed Nexus labels are English.
 - `nexus_inbox(wait_seconds?)`: read unread messages; with `wait_seconds` it blocks until one arrives. Loop it for a long exchange.
 - `nexus_find(query?)`: look up a chat; an empty query lists recent chats.

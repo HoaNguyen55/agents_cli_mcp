@@ -59,6 +59,11 @@ const s = await run(['send', '--me', 'Trợ lý A', '--to', 'giao dien b', '--bo
 const got = await waiter;
 const latency = Date.now() - t0;
 check(s.sent?.[0]?.delivery === 'live' && got.messages?.[0]?.body === 'xin chào', `instant while waiting: ${latency} ms (including node startup to send)`);
+const inboxRef = got.messages?.[0]?.ref;
+const answer = inboxRef && await run(['reply', '--ref', inboxRef, '--body', 'đã nhận qua hộp thư']);
+const returned = await run(['inbox', '--me', 'Trợ lý A']);
+check(answer?.sent?.[0]?.key === 'name:tro-ly-a' && returned.messages?.[0]?.from.key === 'name:giao-dien-b',
+  'a live inbox supplies a working reply ref for the original chat');
 
 // 3. burst: 4 senders × 100 messages, nothing lost, nothing duplicated
 const bursts = [];
@@ -111,6 +116,10 @@ check(toClaude.sent?.[0]?.delivery === 'wake' && woke.code === 2 && woke.err.inc
   `Claude wakes: hook exits 2 with the message (${woke.ms} ms including startup)`);
 const again = await run(['inbox', '--me', 'Phiên Claude thử']);
 check(again.count === 0, 'message that woke Claude is not repeated');
+const wakeLog = fs.readFileSync(path.join(tmp, 'data', 'wake.log'), 'utf8');
+const receipt = wakeLog.trim().split('\n').map(line => JSON.parse(line)).find(entry => entry.via === 'claude-watch');
+check(receipt?.key === toClaude.sent[0].key && receipt.ids.includes(toClaude.sent[0].id) && !wakeLog.includes('dậy đi Claude'),
+  'Claude hook receipt identifies the message without logging its body');
 const ref = (woke.err.match(/ref="([0-9a-f]{6})"/) || [])[1];
 const rep = await run(['reply', '--ref', ref, '--body', 'đã dậy']);
 const ab = await run(['inbox', '--me', 'Trợ lý A']);
@@ -126,6 +135,15 @@ const hookRun = (ev) => new Promise(res => {
   c.stdin.end(JSON.stringify({ session_id: cid, hook_event_name: ev, turn_id: 't1' }));
 });
 check(await hookRun('UserPromptSubmit') === null, 'Codex turn starts: hook marks it busy, silent with no mail');
+const waiting = path.join(presence, `codex_${cid}.json`);
+fs.writeFileSync(waiting, JSON.stringify({ pid: process.pid, until: Date.now() + 60000 }));
+const directed = await run(['send', '--me', 'Trợ lý A', '--to', `codex:${cid}`, '--body', 'đang chờ']);
+check(directed.sent[0].delivery === 'live' && await hookRun('PostToolUse') === null, 'Codex hook leaves mail for an active inbox reader');
+fs.unlinkSync(waiting);
+const preview = await run(['inbox', '--me', `codex:${cid}`, '--peek']);
+const read = await run(['inbox', '--me', `codex:${cid}`]);
+check(preview.messages[0]?.ref && preview.messages[0].ref === read.messages[0]?.ref && read.messages[0].id === directed.sent[0].id,
+  'peek and read preserve both the reply ref and message ID');
 await run(['send', '--me', 'Trợ lý A', '--to', 'Kiểm tra bảo mật', '--body', 'tin gấp giữa lượt']);
 await new Promise(r => setTimeout(r, 600));
 const mid = await hookRun('PostToolUse');

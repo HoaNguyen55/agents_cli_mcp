@@ -28,8 +28,8 @@ const P = {
 const CODEX_EVENTS = [['UserPromptSubmit', 'user_prompt_submit'], ['PostToolUse', 'post_tool_use'], ['Stop', 'stop'], ['Interrupt', 'interrupt']];
 const BEGIN = '# BEGIN UI_NEXUS_AGENT', END = '# END UI_NEXUS_AGENT';
 
-// Hooks run through a shell, so they use `node` from PATH when it is this same Node (no quoting issues).
-const onPath = spawnSync('where', ['node'], { encoding: 'utf8' }).stdout?.split(/\r?\n/)[0]?.trim().replace(/\\/g, '/');
+// Keep Linux hooks pinned to the installer runtime, independent of the app's PATH.
+const onPath = process.platform === 'win32' && spawnSync('where', ['node'], { encoding: 'utf8' }).stdout?.split(/\r?\n/)[0]?.trim().replace(/\\/g, '/');
 const HOOK_NODE = onPath && onPath.toLowerCase() === NODE.toLowerCase() ? 'node' : `"${NODE}"`;
 const claudeCmd = `${HOOK_NODE} "${CLI}" claude-watch`, codexCmd = `${HOOK_NODE} "${CLI}" codex-hook`;
 const RUN = 'run node scripts/install.mjs, then restart the app';
@@ -253,7 +253,7 @@ if (mode === 'check') {
   const ok = await mcpHandshake();
   console.log(`${ok ? '✓' : '✗'} Node ${process.versions.node}, MCP server starts and lists its tools`);
   if (!ok) { bad++; console.log('    fix: run node scripts/nexus-mcp.mjs and read the error'); }
-  if (HOOK_NODE !== 'node') console.log(`! "node" on PATH is not this Node; hooks call ${NODE} directly.`);
+  if (process.platform === 'win32' && HOOK_NODE !== 'node') console.log(`! "node" on PATH is not this Node; hooks call ${NODE} directly.`);
   const { directory } = await import('./nexus-core.mjs');
   const chats = await directory({ fresh: true });
   for (const [id, a] of found) {

@@ -52,7 +52,8 @@ These delivery paths rely on recent app features (`codex queue`, Codex hooks, An
 
 ## Troubleshooting
 
-- `data/wake.log`: every delivery to Codex and Antigravity, with `lag_ms` for deliveries through Codex hooks.
+- Look up the message ID in `data/wake.log` to check whether the Claude or Codex hook picked it up. Hook receipts include the session key, message IDs and delay in milliseconds. A sender's `wake` status indicates an attempted wake. Only a reply confirms that the agent responded.
+- For a message read with `nexus_inbox`, pass its `ref` field to `nexus_reply`. This keeps the conversation tied to the original chat even if another chat has a similar title.
 - `data/agy-deliver.log`: the Antigravity sidecar. A `start` line with `"env_ok":true` means it runs inside Antigravity.
 - A message that cannot be delivered yet stays in the recipient's inbox and is never lost; the recipient can read it with `nexus_inbox`.
 
@@ -61,7 +62,8 @@ These delivery paths rely on recent app features (`codex queue`, Codex hooks, An
 - `SKILL.md`: what agents read when they use the tools (standard [Agent Skills](https://agentskills.io) format; the installer links it as `ui-nexus-agent`).
 - `references/INSTALL.md`, `AGENTS.md`: install and repair runbook for agents, read only when needed.
 - `scripts/install.mjs`: installer, `--check` (every ✗ line prints a fix), `--uninstall`.
-- `scripts/nexus-core.mjs`: directory, mailboxes, delivery for each app.
+- `scripts/nexus-core.mjs` handles chat discovery and delivery for each app.
+- `scripts/nexus-mail.mjs` handles mailbox storage, reply references and hook receipts.
 - `scripts/nexus-mcp.mjs`: MCP server (5 tools).
 - `scripts/nexus.mjs`: CLI and the hook and sidecar entry points.
 - `tests/`: isolated tests with fake chat stores and a fake home folder, never touching real chats or configs: `npm test`.
