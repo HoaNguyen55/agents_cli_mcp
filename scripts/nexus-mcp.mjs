@@ -8,7 +8,9 @@ const APP = (process.env.NEXUS_APP || '').toLowerCase(); // claude | codex | agy
 const selfReady = APP === 'claude' ? detectClaudeSelf().catch(() => null) : Promise.resolve(null);
 async function who(me) {
   if (me) return resolve(me);
-  const self = await selfReady ?? (APP === 'claude' ? await detectClaudeSelf().catch(() => null) : null);
+  // Linux: re-detect on every call, a CLI session's id changes after /clear.
+  const self = APP === 'claude' && process.platform !== 'win32' ? await detectClaudeSelf().catch(() => null)
+    : await selfReady ?? (APP === 'claude' ? await detectClaudeSelf().catch(() => null) : null);
   if (self) return self;
   throw new Error('Unknown sender: pass me = your own chat title (or key "codex:<thread id>" / "agy:<conversation id>"). To answer a message you received, use nexus_reply(ref).');
 }

@@ -20,7 +20,14 @@ fs.mkdirSync(path.join(tmp, 'data'));
 fs.writeFileSync(path.join(tmp, 'data', 'agentapi'), `require('fs').appendFileSync(${JSON.stringify(path.join(tmp, 'woken.log'))}, JSON.stringify(process.argv.slice(2))+'\\n'); console.log('{}');`);
 fs.mkdirSync(path.join(tmp, 'claude', 'claude-code-sessions', 'a'), { recursive: true });
 fs.writeFileSync(path.join(tmp, 'claude', 'claude-code-sessions', 'a', 'local_c1.json'), JSON.stringify({ sessionId: 'local_c1', cliSessionId: 'sid-c1', title: 'Phiên Claude thử', lastActivityAt: Date.now() }));
-const env = { ...process.env, NEXUS_DATA_DIR: path.join(tmp, 'data'), NEXUS_AGY_DIR: agyDir, NEXUS_CODEX_INDEX: path.join(tmp, 'codex.jsonl'),
+// Claude Code CLI store (Linux/WSL): this test process plays the running claude, plus a dead and an SDK session.
+const cliDir = path.join(tmp, 'sessions');
+fs.mkdirSync(cliDir);
+const cliSession = (pid, sessionId, name, extra = {}) => fs.writeFileSync(path.join(cliDir, `${pid}.json`), JSON.stringify({ pid, sessionId, name, entrypoint: 'cli', updatedAt: Date.now(), ...extra }));
+cliSession(process.pid, 'cli-live', 'Phiên CLI');
+cliSession(999999999, 'cli-dead', 'Phiên CLI', { updatedAt: Date.now() + 1000 });
+cliSession(999999998, 'cli-sdk', 'Observer SDK', { entrypoint: 'sdk-cli' });
+const env = { ...process.env, NEXUS_CLAUDE_SESSIONS: cliDir, NEXUS_DATA_DIR: path.join(tmp, 'data'), NEXUS_AGY_DIR: agyDir, NEXUS_CODEX_INDEX: path.join(tmp, 'codex.jsonl'),
   NEXUS_CLAUDE_DIRS: path.join(tmp, 'claude'), NEXUS_AGY_EXE: process.execPath };
 
 const run = (args, opts = {}) => new Promise(res => {
@@ -41,7 +48,9 @@ check(f2.match?.key?.startsWith('codex:'), `find a Codex chat by title → ${f2.
 
 // 2. live latency: B waits, A sends
 const waiter = run(['inbox', '--me', 'Giao diện B', '--wait', '20']);
-await new Promise(r => setTimeout(r, 600));
+// wait until the waiter has announced itself, not a fixed delay (node startup varies, e.g. on WSL)
+const presence = path.join(tmp, 'data', 'presence');
+for (let i = 0; i < 100 && !(fs.existsSync(presence) && fs.readdirSync(presence).some(n => n.endsWith('.json'))); i++) await new Promise(r => setTimeout(r, 50));
 const t0 = Date.now();
 const s = await run(['send', '--me', 'Trợ lý A', '--to', 'giao dien b', '--body', 'xin chào']);
 const got = await waiter;
@@ -146,6 +155,20 @@ const r = Object.fromEntries(replies.map(x => [x.id, x]));
 check(r[2]?.result?.tools?.length === 5, `MCP lists ${r[2]?.result?.tools?.length} tools`);
 check(JSON.parse(r[3]?.result?.content?.[0]?.text || '{}').sent?.[0]?.key === 'name:giao-dien-b', 'MCP sends a message');
 check(r[4]?.result?.isError === true, 'MCP gives a clear error when Codex/Antigravity omit me');
+
+// 7. Linux: Claude Code CLI sessions are found by name, and an MCP server under this "claude" knows its sender.
+if (process.platform !== 'win32') {
+  const fc = await run(['find', 'Phiên CLI']);
+  check(fc.match?.key === 'claude:cli-live', `CLI session found by name, live one first → ${fc.match?.key}`);
+  check((await run(['find', 'Observer SDK'])).match === null, 'SDK sessions are not listed');
+  const m2 = spawn(process.execPath, [MCP], { env: { ...env, NEXUS_APP: 'claude' }, cwd: tmp });
+  let b2 = ''; m2.stdout.on('data', d => { b2 += d; });
+  m2.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'nexus_send', arguments: { to: 'Giao diện B', body: 'từ CLI' } } }) + '\n');
+  await new Promise(r => setTimeout(r, 1500));
+  m2.stdin.end();
+  const r9 = JSON.parse(JSON.parse(b2.split('\n')[0] || '{}').result?.content?.[0]?.text || '{}');
+  check(r9.from === 'Phiên CLI (Claude)', `MCP detects its Claude CLI session without me → ${r9.from}`);
+}
 
 await new Promise(r => setTimeout(r, 500));
 try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); } catch { /* temp cleanup only */ }

@@ -15,6 +15,9 @@ const CLI = path.join(here, 'nexus.mjs');
 export const DATA = process.env.NEXUS_DATA_DIR || path.join(here, '..', 'data');
 const HOME = os.homedir();
 const LOCAL = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local');
+const WIN = process.platform === 'win32';
+// Claude Code CLI (Linux/WSL) writes one <pid>.json per running session here, with its name and sessionId.
+const CLI_SESSIONS = process.env.NEXUS_CLAUDE_SESSIONS || path.join(HOME, '.claude', 'sessions');
 const SOURCES = {
   claude: process.env.NEXUS_CLAUDE_DIRS?.split(';') ?? [path.join(LOCAL, 'Claude-Data'), path.join(process.env.APPDATA || '', 'Claude')],
   codex: process.env.NEXUS_CODEX_INDEX || path.join(HOME, '.codex', 'session_index.jsonl'),
@@ -113,6 +116,29 @@ async function cachedParse(file, parse) {
   fileCache.set(file, { mtime: st.mtimeMs, size: st.size, entries });
   return entries;
 }
+// Claude Code CLI sessions; a session whose process is gone counts as archived. SDK sessions are skipped.
+async function scanClaudeCli() {
+  const ents = (await listDir(CLI_SESSIONS)).filter(e => /^\d+\.json$/.test(e.name));
+  const all = (await Promise.all(ents.map(e => cachedParse(path.join(CLI_SESSIONS, e.name), raw => {
+    const d = JSON.parse(raw);
+    return d.sessionId && !String(d.entrypoint ?? '').startsWith('sdk')
+      ? [{ app: 'claude', id: d.sessionId, title: d.name || '', pid: d.pid, active: Number(d.updatedAt) || 0, cli: [d.sessionId] }] : [];
+  })))).flat().map(e => ({ ...e, archived: !alive(e.pid) }));
+  const byId = new Map(); // a resumed session can leave an older file with the same id
+  for (const e of all.sort(byRecent).reverse()) byId.set(e.id, e);
+  return [...byId.values()];
+}
+// Linux: walk up /proc from our parent to the Claude CLI process that owns a sessions/<pid>.json.
+export async function claudeCliOwner() {
+  let pid = process.ppid;
+  for (let i = 0; i < 8 && pid > 1; i++) {
+    const d = await readJson(path.join(CLI_SESSIONS, `${pid}.json`));
+    if (d?.sessionId) return { pid, sessionId: d.sessionId };
+    const stat = await fsp.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+    pid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) || 0; // "pid (comm) state ppid …"
+  }
+  return null;
+}
 async function scanClaude() {
   const files = [];
   const walk = async (dir, depth) => {
@@ -130,7 +156,7 @@ async function scanClaude() {
     const prior = (d.priorCliSessionIds || []).map(x => typeof x === 'string' ? x : x?.id || x?.sessionId);
     return d.sessionId ? [{ app: 'claude', id: d.sessionId, title: d.title || '', archived: Boolean(d.isArchived),
       active: Number(d.lastActivityAt) || 0, cli: [d.cliSessionId, d.lastAssistantCliSessionId, ...prior].filter(Boolean) }] : [];
-  })))).flat();
+  })))).flat().concat(WIN ? [] : await scanClaudeCli());
 }
 const scanCodex = () => cachedParse(SOURCES.codex, raw => {
   const byId = new Map(); // later lines rename the thread
@@ -210,9 +236,10 @@ export async function send({ from, to, body, wake = true }) {
   for (const target of await Promise.all([].concat(to).map(t => resolve(t)))) {
     const key = keyOf(target);
     const msg = { id: newId(), at: new Date().toISOString(), from: pub(sender), to: pub(target), body: String(body) };
+    const live = await isLive(key); // before writing: a live reader takes the mail and leaves at once
     await writeAtomic(path.join(box(key, 'inbox'), `${msg.id}.json`), msg);
     writeAtomic(path.join(box(keyOf(sender), 'sent'), `${msg.id}.json`), msg).catch(() => {});
-    const r = { to: label(target), key, id: msg.id, delivery: await delivery(target, wake) };
+    const r = { to: label(target), key, id: msg.id, delivery: live ? 'live' : await delivery(target, wake) };
     if (r.delivery === 'inbox' && wake) r.hint = 'The chat cannot be woken right now (app closed?): the message waits and is delivered when the chat opens.';
     if (target.others?.length) r.same_title = target.others;
     results.push(r);
@@ -372,6 +399,7 @@ export async function codexHook(h) {
 const agyExe = () => process.env.NEXUS_AGY_EXE || path.join(LOCAL, 'Programs', 'antigravity', 'resources', 'bin', 'language_server.exe');
 async function codexExe() {
   if (process.env.NEXUS_CODEX_EXE) return process.env.NEXUS_CODEX_EXE;
+  if (!WIN) return 'codex'; // Linux/WSL: the CLI on PATH, never the Windows codex.exe
   // The running desktop app's binary first (its folder changes on every update), then PATH.
   const running = (await ps('(Get-Process codex -EA 0 | ? Path | Select -First 1).Path')).trim();
   if (running && fs.existsSync(running)) return running;
@@ -434,7 +462,7 @@ export async function claudeWatch(hook) {
   const key = keyOf(self), lock = watchLock(key), dir = box(key, 'inbox');
   await writeAtomic(lock, String(process.pid)); // newest wins: an older watcher (maybe older code) sees this and leaves
   await fsp.mkdir(dir, { recursive: true });
-  const owner = Number((await ps(`$p=${process.pid}; for($i=0;$i -lt 8 -and $p;$i++){ $x=Get-CimInstance Win32_Process -Filter "ProcessId=$p"; if(!$x){break}; if($x.Name -eq 'claude.exe'){ $p; exit }; $p=$x.ParentProcessId }`)).trim()) || 0;
+  const owner = !WIN ? (await claudeCliOwner())?.pid || 0 : Number((await ps(`$p=${process.pid}; for($i=0;$i -lt 8 -and $p;$i++){ $x=Get-CimInstance Win32_Process -Filter "ProcessId=$p"; if(!$x){break}; if($x.Name -eq 'claude.exe'){ $p; exit }; $p=$x.ParentProcessId }`)).trim()) || 0;
   const stop = async () => (owner && !alive(owner)) || await readPid(lock) !== process.pid;
   try {
     for (;;) {
@@ -452,6 +480,10 @@ export async function claudeWatch(hook) {
 
 // Claude Code runs one MCP server per chat: its parent claude.exe names the chat.
 export async function detectClaudeSelf() {
+  if (!WIN) {
+    const o = await claudeCliOwner();
+    return o && (await directory({ fresh: true })).find(e => e.app === 'claude' && e.cli?.includes(o.sessionId)) || null;
+  }
   const m = (await ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${process.ppid}").CommandLine`)).match(/--(?:resume|session-id)[= ]"?([0-9a-f-]{36})/i);
   if (!m) return null;
   for (const fresh of [false, true]) {
